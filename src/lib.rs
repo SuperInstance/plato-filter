@@ -213,7 +213,7 @@ pub fn savgol_filter(data: &[f64], window: usize, poly_order: usize) -> Vec<f64>
 
     // coeffs[row] = sum over j of inv[row][j] * design[half][j]
     // But we want the smoothing (convolution) coefficients:
-    // c_i = sum_j ( (A^T A)^-1 A^T )[j, half] * ... 
+    // c_i = sum_j ( (A^T A)^-1 A^T )[j, half] * ...
     // Actually: the filter coefficients are c = A (A^T A)^{-1} A^T e_center
     // where e_center is the unit vector at position half
     // So c_i = sum_j design[i][j] * sum_k inv[j][k] * design[half][k]
@@ -278,8 +278,10 @@ pub fn butterworth_lowpass(data: &[f64], cutoff: f64, sample_rate: f64, order: u
     if data.is_empty() || order == 0 {
         return data.to_vec();
     }
-    assert!(cutoff > 0.0 && sample_rate > 0.0 && cutoff < sample_rate / 2.0,
-        "Invalid cutoff/sample_rate");
+    assert!(
+        cutoff > 0.0 && sample_rate > 0.0 && cutoff < sample_rate / 2.0,
+        "Invalid cutoff/sample_rate"
+    );
 
     // Use bilinear transform with frequency prewarping
     let nyq = sample_rate / 2.0;
@@ -316,7 +318,7 @@ pub fn butterworth_lowpass(data: &[f64], cutoff: f64, sample_rate: f64, order: u
             // Second-order section
             let angle = std::f64::consts::PI * (2.0 * k as f64 - 1.0) / (2.0 * order as f64);
             let sigma = -angle.cos(); // real part of analog pole
-            let _omega = angle.sin();  // imaginary part (unused for real-valued poles)
+            let _omega = angle.sin(); // imaginary part (unused for real-valued poles)
 
             let fcw = warp(fc);
             let k_val = fcw * fcw;
@@ -469,8 +471,13 @@ mod tests {
         let filtered = moving_average_filter(&data, 5);
         // Away from edges, MA should be very close to original
         for i in 5..45 {
-            assert!((data[i] - filtered[i]).abs() < 1e-10,
-                "MA should preserve linear trend at index {}: got {} expected {}", i, filtered[i], data[i]);
+            assert!(
+                (data[i] - filtered[i]).abs() < 1e-10,
+                "MA should preserve linear trend at index {}: got {} expected {}",
+                i,
+                filtered[i],
+                data[i]
+            );
         }
     }
 
@@ -481,7 +488,10 @@ mod tests {
         let signal = vec![0.0, 0.0, 0.0, 0.0, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0];
         let slow = exponential_filter(&signal, 0.1);
         let fast = exponential_filter(&signal, 0.9);
-        assert!(fast[4].abs() > slow[4].abs(), "Higher alpha should react faster");
+        assert!(
+            fast[4].abs() > slow[4].abs(),
+            "Higher alpha should react faster"
+        );
     }
 
     #[test]
@@ -519,23 +529,45 @@ mod tests {
         let sg_peak = sg.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
         let ma_err = (ma_peak - orig_peak).abs();
         let sg_err = (sg_peak - orig_peak).abs();
-        assert!(sg_err <= ma_err + 0.01,
-            "SG should preserve peak: orig={}, ma={}, sg={}", orig_peak, ma_peak, sg_peak);
+        assert!(
+            sg_err <= ma_err + 0.01,
+            "SG should preserve peak: orig={}, ma={}, sg={}",
+            orig_peak,
+            ma_peak,
+            sg_peak
+        );
     }
 
     // -- Kalman -----------------------------------------------------------
 
     #[test]
     fn kalman_tracks_signal() {
-        let signal: Vec<f64> = (0..200).map(|i| (2.0 * PI * i as f64 / 50.0).sin()).collect();
-        let noisy: Vec<f64> = signal.iter().enumerate().map(|(i, v)| {
-            v + 0.3 * ((i * 7 + 3) as f64 * 0.1).sin()
-        }).collect();
+        let signal: Vec<f64> = (0..200)
+            .map(|i| (2.0 * PI * i as f64 / 50.0).sin())
+            .collect();
+        let noisy: Vec<f64> = signal
+            .iter()
+            .enumerate()
+            .map(|(i, v)| v + 0.3 * ((i * 7 + 3) as f64 * 0.1).sin())
+            .collect();
         // Use larger process noise so Kalman can track the oscillation
         let filtered = kalman_simple(&noisy, 0.1, 0.01);
-        let error_noisy: f64 = noisy.iter().zip(&signal).map(|(n, s)| (n - s).powi(2)).sum();
-        let error_filt: f64 = filtered.iter().zip(&signal).map(|(f, s)| (f - s).powi(2)).sum();
-        assert!(error_filt < error_noisy, "Kalman should reduce MSE: filt={}, noisy={}", error_filt, error_noisy);
+        let error_noisy: f64 = noisy
+            .iter()
+            .zip(&signal)
+            .map(|(n, s)| (n - s).powi(2))
+            .sum();
+        let error_filt: f64 = filtered
+            .iter()
+            .zip(&signal)
+            .map(|(f, s)| (f - s).powi(2))
+            .sum();
+        assert!(
+            error_filt < error_noisy,
+            "Kalman should reduce MSE: filt={}, noisy={}",
+            error_filt,
+            error_noisy
+        );
     }
 
     // -- Derivative -------------------------------------------------------
@@ -548,8 +580,12 @@ mod tests {
         let dfx = derivative(&fx, dt);
         let mid = 50;
         let expected = 2.0 * x[mid];
-        assert!((dfx[mid] - expected).abs() < 0.05,
-            "Derivative should approximate 2x, got {} expected {}", dfx[mid], expected);
+        assert!(
+            (dfx[mid] - expected).abs() < 0.05,
+            "Derivative should approximate 2x, got {} expected {}",
+            dfx[mid],
+            expected
+        );
     }
 
     // -- Integration ------------------------------------------------------
@@ -574,7 +610,11 @@ mod tests {
         let data = vec![1.0, 2.0, 3.0, 4.0, 5.0];
         let nodc = remove_dc(&data);
         let mean: f64 = nodc.iter().sum::<f64>() / nodc.len() as f64;
-        assert!(mean.abs() < 1e-12, "DC removal should produce zero mean, got {}", mean);
+        assert!(
+            mean.abs() < 1e-12,
+            "DC removal should produce zero mean, got {}",
+            mean
+        );
     }
 
     #[test]
@@ -595,18 +635,37 @@ mod tests {
         let sr = 1000.0;
         let freq = 50.0;
         let n = 2000;
-        let signal: Vec<f64> = (0..n).map(|i| {
-            let t = i as f64 / sr;
-            (2.0 * PI * 10.0 * t).sin() + (2.0 * PI * freq * t).sin()
-        }).collect();
+        let signal: Vec<f64> = (0..n)
+            .map(|i| {
+                let t = i as f64 / sr;
+                (2.0 * PI * 10.0 * t).sin() + (2.0 * PI * freq * t).sin()
+            })
+            .collect();
         let filtered = notch_filter(&signal, freq, sr, 30.0);
-        let pure: Vec<f64> = (0..n).map(|i| {
-            let t = i as f64 / sr;
-            (2.0 * PI * 10.0 * t).sin()
-        }).collect();
-        let error_before: f64 = signal.iter().zip(&pure).map(|(s, p)| (s - p).powi(2)).sum::<f64>() / n as f64;
-        let error_after: f64 = filtered.iter().zip(&pure).map(|(f, p)| (f - p).powi(2)).sum::<f64>() / n as f64;
-        assert!(error_after < error_before, "Notch should reduce 50Hz: after={}, before={}", error_after, error_before);
+        let pure: Vec<f64> = (0..n)
+            .map(|i| {
+                let t = i as f64 / sr;
+                (2.0 * PI * 10.0 * t).sin()
+            })
+            .collect();
+        let error_before: f64 = signal
+            .iter()
+            .zip(&pure)
+            .map(|(s, p)| (s - p).powi(2))
+            .sum::<f64>()
+            / n as f64;
+        let error_after: f64 = filtered
+            .iter()
+            .zip(&pure)
+            .map(|(f, p)| (f - p).powi(2))
+            .sum::<f64>()
+            / n as f64;
+        assert!(
+            error_after < error_before,
+            "Notch should reduce 50Hz: after={}, before={}",
+            error_after,
+            error_before
+        );
     }
 
     // -- Edge Cases -------------------------------------------------------
@@ -651,15 +710,27 @@ mod tests {
         }
         // Kalman should converge to constant
         let last_20_avg: f64 = kf[80..].iter().sum::<f64>() / 20.0;
-        assert!((last_20_avg - 5.0).abs() < 0.5, "Kalman should converge: got {}", last_20_avg);
+        assert!(
+            (last_20_avg - 5.0).abs() < 0.5,
+            "Kalman should converge: got {}",
+            last_20_avg
+        );
     }
 
     #[test]
     fn step_function() {
         let step: Vec<f64> = (0..100).map(|i| if i < 50 { 0.0 } else { 1.0 }).collect();
         let ma = moving_average_filter(&step, 5);
-        assert!(ma[40] < 0.1, "Before step, MA should be near 0: got {}", ma[40]);
-        assert!(ma[60] > 0.9, "After step, MA should be near 1: got {}", ma[60]);
+        assert!(
+            ma[40] < 0.1,
+            "Before step, MA should be near 0: got {}",
+            ma[40]
+        );
+        assert!(
+            ma[60] > 0.9,
+            "After step, MA should be near 1: got {}",
+            ma[60]
+        );
     }
 
     // -- Filter Comparison ------------------------------------------------
@@ -683,20 +754,38 @@ mod tests {
     fn butterworth_attenuates_high_freq() {
         let sr = 1000.0;
         let n = 2000;
-        let signal: Vec<f64> = (0..n).map(|i| {
-            let t = i as f64 / sr;
-            (2.0 * PI * 10.0 * t).sin() + (2.0 * PI * 200.0 * t).sin()
-        }).collect();
+        let signal: Vec<f64> = (0..n)
+            .map(|i| {
+                let t = i as f64 / sr;
+                (2.0 * PI * 10.0 * t).sin() + (2.0 * PI * 200.0 * t).sin()
+            })
+            .collect();
         let filtered = butterworth_lowpass(&signal, 50.0, sr, 4);
-        let target: Vec<f64> = (0..n).map(|i| {
-            let t = i as f64 / sr;
-            (2.0 * PI * 10.0 * t).sin()
-        }).collect();
+        let target: Vec<f64> = (0..n)
+            .map(|i| {
+                let t = i as f64 / sr;
+                (2.0 * PI * 10.0 * t).sin()
+            })
+            .collect();
         // Skip transient (first 200 samples)
-        let err_filt: f64 = filtered[200..].iter().zip(&target[200..]).map(|(f, t)| (f - t).powi(2)).sum::<f64>() / (n - 200) as f64;
-        let err_orig: f64 = signal[200..].iter().zip(&target[200..]).map(|(s, t)| (s - t).powi(2)).sum::<f64>() / (n - 200) as f64;
-        assert!(err_filt < err_orig * 0.3,
-            "Butterworth should attenuate high freq: err_filt={} err_orig={}", err_filt, err_orig);
+        let err_filt: f64 = filtered[200..]
+            .iter()
+            .zip(&target[200..])
+            .map(|(f, t)| (f - t).powi(2))
+            .sum::<f64>()
+            / (n - 200) as f64;
+        let err_orig: f64 = signal[200..]
+            .iter()
+            .zip(&target[200..])
+            .map(|(s, t)| (s - t).powi(2))
+            .sum::<f64>()
+            / (n - 200) as f64;
+        assert!(
+            err_filt < err_orig * 0.3,
+            "Butterworth should attenuate high freq: err_filt={} err_orig={}",
+            err_filt,
+            err_orig
+        );
     }
 
     // -- Additional tests ------------------------------------------------
@@ -709,8 +798,13 @@ mod tests {
         let ma = moving_average_filter(&data, 5);
         // Interior points should match
         for i in 5..25 {
-            assert!((sg[i] - ma[i]).abs() < 1e-10,
-                "SG(5,1) should match MA(5) at {}: sg={} ma={}", i, sg[i], ma[i]);
+            assert!(
+                (sg[i] - ma[i]).abs() < 1e-10,
+                "SG(5,1) should match MA(5) at {}: sg={} ma={}",
+                i,
+                sg[i],
+                ma[i]
+            );
         }
     }
 
@@ -719,8 +813,13 @@ mod tests {
         let c = vec![3.0; 10];
         let integ = integrate(&c, 1.0);
         for i in 0..10 {
-            assert!((integ[i] - 3.0 * i as f64).abs() < 1e-10,
-                "integ[{}] = {} expected {}", i, integ[i], 3.0 * i as f64);
+            assert!(
+                (integ[i] - 3.0 * i as f64).abs() < 1e-10,
+                "integ[{}] = {} expected {}",
+                i,
+                integ[i],
+                3.0 * i as f64
+            );
         }
     }
 
@@ -754,7 +853,13 @@ mod tests {
 
     #[test]
     fn filter_type_variants() {
-        let types = vec![FilterType::LowPass, FilterType::HighPass, FilterType::BandPass, FilterType::BandStop, FilterType::Notch];
+        let types = vec![
+            FilterType::LowPass,
+            FilterType::HighPass,
+            FilterType::BandPass,
+            FilterType::BandStop,
+            FilterType::Notch,
+        ];
         for ft in types {
             let json = serde_json::to_string(&ft).unwrap();
             let back: FilterType = serde_json::from_str(&json).unwrap();
@@ -778,7 +883,11 @@ mod tests {
         let data = vec![5.0, 5.0, 5.0, 5.0, 5.0];
         let d = derivative(&data, 0.1);
         for val in &d {
-            assert!(val.abs() < 1e-12, "Derivative of constant should be zero: got {}", val);
+            assert!(
+                val.abs() < 1e-12,
+                "Derivative of constant should be zero: got {}",
+                val
+            );
         }
     }
 
