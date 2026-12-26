@@ -448,7 +448,9 @@ pub fn remove_dc(data: &[f64]) -> Vec<f64> {
 /// Notch (band-stop) filter to remove a specific frequency.
 ///
 /// Uses a 2nd-order IIR notch, run forwards only. `q` controls bandwidth
-/// (higher = narrower) and must be positive.
+/// (higher = narrower) and must be positive. It is the Q of Robert
+/// Bristow-Johnson's cookbook (`alpha = sin(w0) / 2q`), so near half the sample
+/// rate the notch is narrower than SciPy's `iirnotch` with the same number.
 pub fn notch_filter(
     data: &[f64],
     freq: f64,
