@@ -1,10 +1,11 @@
 [package]
 name = "plato-filter"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Digital signal processing filters for PLATO tile streams"
-license = "Apache-2.0"
+license = "MIT"
 repository = "https://github.com/SuperInstance/plato-filter"
+exclude = ["AGENT.md", "memory/", ".github/", "target/"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
