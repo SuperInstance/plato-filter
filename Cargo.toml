@@ -1,16 +1,19 @@
 [package]
 name = "plato-filter"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
-description = "Digital signal processing filters for PLATO tile streams"
+rust-version = "1.70"
+description = "Offline smoothing filters for f64 signals: moving average, EMA, median, Savitzky-Golay, scalar Kalman, zero-phase Butterworth low-pass, RBJ notch"
 license = "MIT"
 repository = "https://github.com/SuperInstance/plato-filter"
+documentation = "https://docs.rs/plato-filter"
+readme = "README.md"
+keywords = ["dsp", "filter", "butterworth", "savitzky-golay", "kalman"]
+categories = ["science", "mathematics", "algorithms"]
 exclude = ["AGENT.md", "memory/", ".github/", "target/"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
-rand = "0.10.1"
 serde_json = "1.0.150"

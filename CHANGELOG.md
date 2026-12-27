@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.1
+
+### Fixed (documentation)
+- Even `window` values for `moving_average_filter` / `median_filter` use
+  `window + 1` samples; the docs said `window`. Behaviour unchanged, now
+  documented and pinned.
+- `FilterType`, `FilterConfig`, `FilterResult` are documented as plain data
+  types that no function consumes.
+- `kalman_simple`'s fixed initial variance `P₀ = 1` is documented.
+
+### Removed
+- Unused dependency `uuid` and unused dev-dependency `rand`.
+
+### Added
+- `tests/textbook_invariants.rs`; README rewritten as a textbook chapter;
+  `#![warn(missing_docs)]`.
+
 ## 0.2.0
 
 Release date: see crates.io.

@@ -1,9 +1,14 @@
-//! Digital signal processing filters for PLATO tile streams.
+//! Offline digital filters for uniformly sampled `&[f64]` signals.
 //!
-//! Provides a suite of filters for cleaning noisy sensor data before
-//! JEPA embedding. Includes moving average, exponential, median,
-//! Savitzky-Golay, Kalman, Butterworth low-pass, notch, derivative,
-//! integration, and DC removal filters. There is no high-pass or band filter.
+//! Moving average, exponential, median, Savitzky-Golay, scalar Kalman,
+//! zero-phase Butterworth low-pass, RBJ notch, finite-difference
+//! derivative, trapezoidal integral, and DC removal. Every function takes
+//! the whole signal and returns a new `Vec<f64>` of the same length; there
+//! is no streaming state, no high-pass, and no band-pass filter.
+//!
+//! The README below is the crate's textbook chapter; its examples run as
+//! doctests.
+#![warn(missing_docs)]
 
 use serde::{Deserialize, Serialize};
 
@@ -11,31 +16,51 @@ use serde::{Deserialize, Serialize};
 // Core types
 // ---------------------------------------------------------------------------
 
-/// Filter type names for configuration. Only `LowPass` and `Notch` have a
-/// function in this crate.
+/// Filter type names for serialised configuration.
+///
+/// A plain data type: no function in this crate reads it. Only `LowPass`
+/// ([`butterworth_lowpass`]) and `Notch` ([`notch_filter`]) correspond to
+/// an implementation; the other variants exist so a configuration file
+/// can name them, and a caller dispatching on them must refuse them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FilterType {
+    /// Low-pass ([`butterworth_lowpass`]).
     LowPass,
+    /// High-pass (no implementation in this crate).
     HighPass,
+    /// Band-pass (no implementation in this crate).
     BandPass,
+    /// Band-stop over a band (no implementation; see [`notch_filter`] for
+    /// a single frequency).
     BandStop,
+    /// Single-frequency notch ([`notch_filter`]).
     Notch,
 }
 
-/// Configuration for a filter.
+/// Serialisable filter settings. A plain data type: no function in this
+/// crate takes it; callers unpack it into the function arguments.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FilterConfig {
+    /// Which filter.
     pub filter_type: FilterType,
+    /// Cutoff or notch frequency, in the same unit as `sample_rate` (Hz).
     pub cutoff_freq: f64,
+    /// Samples per second.
     pub sample_rate: f64,
+    /// Filter order (Butterworth: 1 to 32).
     pub order: usize,
 }
 
-/// Result returned by advanced filters.
+/// Serialisable filtered output with delay metadata. A plain data type: no
+/// function in this crate returns it, and nothing fills `delay` or
+/// `group_delay` for you.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FilterResult {
+    /// The filtered samples.
     pub filtered: Vec<f64>,
+    /// Delay in whole samples, as recorded by the caller.
     pub delay: usize,
+    /// Group delay in samples, as recorded by the caller.
     pub group_delay: f64,
 }
 
@@ -168,10 +193,17 @@ fn invert_matrix(mat: &[Vec<f64>]) -> Vec<Vec<f64>> {
 // Filter functions
 // ---------------------------------------------------------------------------
 
-/// Simple moving average filter.
+/// Centred moving average.
 ///
-/// Each output sample is the mean of `window` surrounding values (centered).
-/// Output length equals input length; edges are handled with available samples.
+/// Output `i` is the mean of `data[i−h ..= i+h]` with `h = window / 2`
+/// (integer division), clipped to the signal. The full width is therefore
+/// `2h + 1`: an odd `window` is used as given, an **even `window` averages
+/// `window + 1` samples**. Near the ends the window is truncated (not
+/// mirrored), so it is shorter and off-centre there.
+///
+/// `window == 0` or empty `data` returns a copy of `data`. A NaN affects
+/// only the outputs whose window contains it. Never panics; cost
+/// `O(n · window)`.
 pub fn moving_average_filter(data: &[f64], window: usize) -> Vec<f64> {
     if data.is_empty() || window == 0 {
         return data.to_vec();
@@ -188,9 +220,12 @@ pub fn moving_average_filter(data: &[f64], window: usize) -> Vec<f64> {
         .collect()
 }
 
-/// Exponential moving average (EMA) filter.
+/// Exponential moving average: `y₀ = x₀`, `yᵢ = α·xᵢ + (1 − α)·yᵢ₋₁`.
 ///
-/// `alpha` ∈ (0, 1]. Higher alpha = less smoothing (faster response).
+/// `alpha` is clamped to `[0, 1]`: `1` returns the input, `0` holds `x₀`
+/// forever. Higher alpha = less smoothing. A NaN `alpha` survives the
+/// clamp and makes every output after the first NaN. Causal (lags the
+/// input); never panics; cost `O(n)`.
 pub fn exponential_filter(data: &[f64], alpha: f64) -> Vec<f64> {
     if data.is_empty() {
         return data.to_vec();
@@ -207,9 +242,14 @@ pub fn exponential_filter(data: &[f64], alpha: f64) -> Vec<f64> {
     out
 }
 
-/// Median filter — removes spike noise that moving average misses.
+/// Centred running median — removes isolated spikes that a moving average
+/// smears.
 ///
-/// Each output sample is the median of `window` surrounding values.
+/// Same window convention as [`moving_average_filter`]: width
+/// `2·(window/2) + 1`, truncated at the ends. An even number of samples in
+/// a truncated end window gives the mean of the two middle values. Any NaN
+/// in a window makes that output NaN. `window == 0` or empty `data`
+/// returns a copy. Never panics; cost `O(n · w log w)`.
 pub fn median_filter(data: &[f64], window: usize) -> Vec<f64> {
     if data.is_empty() || window == 0 {
         return data.to_vec();
@@ -231,8 +271,16 @@ pub fn median_filter(data: &[f64], window: usize) -> Vec<f64> {
 /// and evaluates the central value from the polynomial. Past either end the
 /// first or last sample is repeated.
 ///
-/// `window` must be odd and at most 1001, `poly_order` below `window` and at
-/// most 6.
+/// Inside the signal the output equals the input wherever the input is a
+/// polynomial of degree ≤ `poly_order` across the window (the defining
+/// property; pinned by a test).
+///
+/// # Errors
+///
+/// [`FilterError::Setting`] if `window` is even or above 1001, or if
+/// `poly_order >= window` or `poly_order > 6`. Empty data returns
+/// `Ok(vec![])`. Non-finite data is not refused (it propagates). Cost
+/// `O(n · window)` after an `O(window · order²)` design step.
 #[allow(clippy::needless_range_loop)]
 pub fn savgol_filter(
     data: &[f64],
@@ -323,10 +371,18 @@ pub fn savgol_filter(
     Ok(out)
 }
 
-/// Simple 1-D Kalman filter.
+/// Scalar Kalman filter for a random-walk level observed in noise.
 ///
-/// Tracks a scalar signal with `process_noise` (Q) and `measurement_noise` (R).
-/// Both must be zero or more; otherwise every output is NaN.
+/// Model: `xₜ = xₜ₋₁ + w`, `w ~ N(0, Q)`; `zₜ = xₜ + v`, `v ~ N(0, R)`.
+/// Initial state `x = data[0]` with variance `P₀ = 1` (a fixed prior; the
+/// API has no parameter for it). Each step: `P⁻ = P + Q`,
+/// `K = P⁻ / (P⁻ + R)` (`K = 0` if `P⁻ + R = 0`), `x += K·(z − x)`,
+/// `P = (1 − K)·P⁻`. With `Q = 0, R = 1` the output after `n` samples is
+/// `(data[0] + Σ zᵢ) / (n + 1)` — the running mean with `data[0]` counted
+/// once more as the prior.
+///
+/// `process_noise` (Q) and `measurement_noise` (R) must be finite and
+/// ≥ 0; otherwise every output is NaN (no `Result`). Never panics.
 pub fn kalman_simple(data: &[f64], process_noise: f64, measurement_noise: f64) -> Vec<f64> {
     if data.is_empty() {
         return data.to_vec();
@@ -359,7 +415,15 @@ pub fn kalman_simple(data: &[f64], process_noise: f64, measurement_noise: f64) -
 /// The filter is run forwards and then backwards, so there is no delay and the
 /// gain is the square of a single pass: `1 / (1 + (tan(pi f/fs) /
 /// tan(pi fc/fs))^(2 order))`. The gain at `cutoff` is therefore 0.5. Samples
-/// near the two ends are less accurate. `order` is 1 to 32.
+/// near the two ends are less accurate. `order` is 1 to 32 (the effective
+/// order of the two passes together is `2·order`).
+///
+/// # Errors
+///
+/// [`FilterError::Frequency`] unless `0 < cutoff < sample_rate / 2` with
+/// a finite `sample_rate`; [`FilterError::NonFinite`] if `data` holds NaN
+/// or ±∞; [`FilterError::Setting`] if `order` is 0 or above 32. Empty
+/// data returns `Ok(vec![])`. Cost `O(n · order)`.
 pub fn butterworth_lowpass(
     data: &[f64],
     cutoff: f64,
@@ -399,9 +463,16 @@ pub fn butterworth_lowpass(
     Ok(signal)
 }
 
-/// Numerical first derivative using central differences.
+/// Numerical first derivative with sample spacing `dt`.
 ///
-/// Uses forward/backward differences at the boundaries.
+/// Central difference `(x[i+1] − x[i−1]) / 2dt` inside (exact for
+/// quadratics), one-sided first differences at the two ends (exact for
+/// lines). A single sample gives `[0.0]`, empty gives `[]`.
+///
+/// # Errors
+///
+/// [`FilterError::Setting`] unless `dt` is positive and finite. The data
+/// is not checked for NaN.
 pub fn derivative(data: &[f64], dt: f64) -> Result<Vec<f64>, FilterError> {
     check_dt(dt)?;
     if data.is_empty() {
@@ -420,7 +491,13 @@ pub fn derivative(data: &[f64], dt: f64) -> Result<Vec<f64>, FilterError> {
     Ok(out)
 }
 
-/// Numerical integration using the trapezoidal rule.
+/// Running trapezoidal integral with spacing `dt`: output `0` is `0.0`,
+/// output `i` is `Σ_{k=1..i} (x[k] + x[k−1])/2 · dt` (exact for lines).
+///
+/// # Errors
+///
+/// [`FilterError::Setting`] unless `dt` is positive and finite. The data
+/// is not checked for NaN.
 pub fn integrate(data: &[f64], dt: f64) -> Result<Vec<f64>, FilterError> {
     check_dt(dt)?;
     if data.is_empty() {
@@ -436,7 +513,8 @@ pub fn integrate(data: &[f64], dt: f64) -> Result<Vec<f64>, FilterError> {
     Ok(out)
 }
 
-/// Remove DC offset (mean) from the signal.
+/// Subtract the arithmetic mean; the output sums to zero up to rounding.
+/// Empty input returns empty. A NaN anywhere makes every output NaN.
 pub fn remove_dc(data: &[f64]) -> Vec<f64> {
     if data.is_empty() {
         return data.to_vec();
@@ -451,6 +529,16 @@ pub fn remove_dc(data: &[f64]) -> Vec<f64> {
 /// (higher = narrower) and must be positive. It is the Q of Robert
 /// Bristow-Johnson's cookbook (`alpha = sin(w0) / 2q`), so near half the sample
 /// rate the notch is narrower than SciPy's `iirnotch` with the same number.
+/// The gain is exactly 0 at `freq` and exactly 1 at 0 Hz and at half the
+/// sample rate. Being causal (one forward pass), it shifts the phase of
+/// components near `freq`, and a tone at `freq` decays at the start of the
+/// signal instead of vanishing at once.
+///
+/// # Errors
+///
+/// [`FilterError::Frequency`] unless `0 < freq < sample_rate / 2` with a
+/// finite `sample_rate`; [`FilterError::NonFinite`] if `data` holds NaN or
+/// ±∞; [`FilterError::Setting`] unless `q` is positive and finite.
 pub fn notch_filter(
     data: &[f64],
     freq: f64,
